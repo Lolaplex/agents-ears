@@ -34,9 +34,12 @@ decompose against the model's `tokens.txt`.
 ## Commands
 
 - `agents-ears serve` — FastMCP stdio (ears_status, ears_transcribe,
-  ears_kws_test, meeting_status, meeting_watch, ears_capture, ears_events)
-- `agents-ears status|transcribe PATH|kws-test PATH|watch|capture|events|config`
+  ears_kws_test, meeting_status, meeting_watch, ears_capture, ears_listen,
+  ears_events)
+- `agents-ears status|transcribe PATH|kws-test PATH|watch|capture|listen|events|config`
 - `agents-ears watch start` — foreground ConsentStore watcher
+- `agents-ears listen start` — live transcript lane (capture -> streaming
+  ASR -> transcript.delta; SPEAKER placeholder until speaker.diarize)
 - Tests: `python tests/run_all_tests.py`
 
 ## Captured gotchas
@@ -47,3 +50,15 @@ decompose against the model's `tokens.txt`.
   available`) — that's agents-voice's problem; ears only hears.
 - Whole-mix WASAPI loopback is the Win10 base; per-app process loopback
   needs Win 20348+ — gate it, never silent-degrade.
+- ConsentStore lives at `CapabilityAccessManager\ConsentStore\microphone`
+  (HKCU) — the `DeviceAccess\Global\{GUID}` hive is a legacy stub, empty on
+  modern builds. Win32 apps nest under `NonPackaged` keyed by full exe
+  path; allowlists match the leaf basename.
+- `LastUsedTimeStop==0` also means "crashed while holding" — dead entries
+  stay 0 forever. `meeting_holders` liveness-checks NonPackaged image
+  paths (psapi) and drops phantoms; never report a dead process as a
+  meeting.
+- ConsentStore registers the real process image, not the launched shim —
+  a renamed venv `python.exe` records as the base interpreter's path.
+- Consent entries only materialize when audio actually flows (frame
+  reads), not at stream open.

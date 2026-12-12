@@ -43,7 +43,7 @@ class Recorder:
 
     def __init__(self, source: str = "loopback", on_chunk: Optional[Callable[[np.ndarray], None]] = None) -> None:
         self.source = source
-        self._on_chunk = on_chunk
+        self._listeners: List[Callable] = [on_chunk] if on_chunk else []
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._frames: List[np.ndarray] = []
@@ -88,8 +88,8 @@ class Recorder:
                         mono16k = resample_16k(pcm, lb["rate"])
                         with self._lock:
                             self._frames.append(mono16k)
-                        if self._on_chunk:
-                            self._on_chunk(mono16k)
+                        for cb in list(self._listeners):
+                            cb(mono16k)
                 finally:
                     stream.stop_stream()
                     stream.close()
@@ -98,6 +98,17 @@ class Recorder:
 
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
+
+    def add_listener(self, cb: Callable) -> None:
+        """Attach a chunk consumer mid-capture (the live transcript lane)."""
+        if cb not in self._listeners:
+            self._listeners.append(cb)
+
+    def remove_listener(self, cb: Callable) -> None:
+        try:
+            self._listeners.remove(cb)
+        except ValueError:
+            pass
 
     def stop(self) -> np.ndarray:
         import numpy as np
@@ -132,6 +143,26 @@ class CaptureSession:
 
     def running(self) -> bool:
         return bool(self.rec and self.rec.running())
+
+    def add_listener(self, cb: Callable) -> bool:
+        """Attach a chunk consumer to the running capture. False when idle."""
+        if self.rec is None:
+            return False
+        self.rec.add_listener(cb)
+        return True
+
+    def remove_listener(self, cb: Callable) -> None:
+        if self.rec is not None:
+            self.rec.remove_listener(cb)
+
+    def discard(self) -> dict:
+        """Stop and drop the buffered audio (listen-only lanes never write)."""
+        if self.rec is None:
+            return {"ok": False, "error": "no capture running"}
+        samples = self.rec.stop()
+        err = self.rec.error
+        self.rec = None
+        return {"ok": True, "seconds": len(samples) / SAMPLE_RATE, "error": err}
 
     def stop_to_wav(self, out: Path) -> dict:
         if not self.rec:

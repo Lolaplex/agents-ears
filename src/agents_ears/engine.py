@@ -233,7 +233,7 @@ class OfflineAsr:
         stream = self._rec.create_stream()
         stream.accept_waveform(SAMPLE_RATE, samples)
         self._rec.decode_stream(stream)
-        return self._rec.get_result(stream).strip()
+        return stream.result.text.strip()
 
 
 class Vad:

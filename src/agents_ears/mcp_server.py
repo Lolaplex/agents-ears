@@ -17,6 +17,7 @@ from . import __version__
 from .capture import SESSION as CAPTURE, capture_available
 from .config import load_config
 from .engine import OfflineAsr, StreamingAsr, KwsEngine, probe, read_wav_16k
+from .listen import LISTEN
 from .topics import emit, tail
 from .watch import STATE as WATCH, meeting_holders
 
@@ -33,6 +34,7 @@ def _status() -> dict:
         watch_enabled=cfg.watch_enabled,
         watch_running=WATCH.running(),
         capture=CAPTURE.status(),
+        listen=LISTEN.status(),
         meetings_now=[],
     )
     if WATCH.running():
@@ -165,6 +167,21 @@ def ears_capture(action: str = "status", source: str = "loopback", out: Optional
         emit("capture.state", running=False, **{k: v for k, v in res.items() if k != "ok"})
         return json.dumps(res)
     return json.dumps(CAPTURE.status())
+
+
+@mcp.tool()
+def ears_listen(action: str = "status", source: str = "loopback") -> str:
+    """Live transcript lane: attach a streaming-ASR consumer to the capture session — emits transcript.delta rows while running.
+
+    Args:
+        action: 'start' | 'stop' | 'status'.
+        source: 'loopback' (whole-mix, works on Win10) or 'mic' — used when listen starts the capture itself.
+    """
+    if action == "start":
+        return json.dumps(LISTEN.start(source))
+    if action == "stop":
+        return json.dumps(LISTEN.stop())
+    return json.dumps(LISTEN.status())
 
 
 @mcp.tool()

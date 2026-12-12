@@ -1,10 +1,19 @@
 """ConsentStore mic watcher — meeting detection on Windows.
 
 Signal: HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\
-DeviceAccess\\Global\\{...mic...}\\ConsentStore\\microphone\\<app> —
+CapabilityAccessManager\\ConsentStore\\microphone\\<app> —
 LastUsedTimeStop == 0 while a binary holds the mic. Survives in-app
 mute, unlike window titles. Process allowlist decides whether a holder
 counts as a "meeting" (Teams/Zoom/Slack/Discord/…).
+
+Two app shapes: packaged apps are direct subkeys; Win32 binaries live
+one level deeper under ``NonPackaged`` keyed by the full exe path
+(``C:#dir#bin#app.exe``) — the allowlist matches the leaf basename.
+
+Legacy note: the pre-1809 ``DeviceAccess\\Global\\{GUID}\\ConsentStore``
+hive still exists on-disk but stays empty on measured Windows builds —
+CapabilityAccessManager is the live one (probed on this box 2026-12-12:
+real Discord mic-holds visible under NonPackaged).
 
 Emits meeting.detected / meeting.ended events. No capture happens here —
 detection only; recording is the caller's explicit decision.
@@ -12,6 +21,7 @@ detection only; recording is the caller's explicit decision.
 
 from __future__ import annotations
 
+import ctypes
 import threading
 import time
 import winreg
@@ -20,8 +30,7 @@ from typing import Callable, Dict, List, Optional
 
 _MIC_HIVE = (
     winreg.HKEY_CURRENT_USER,
-    r"Software\Microsoft\Windows\CurrentVersion\DeviceAccess\Global"
-    r"\{2EEF81BE-33FA-4800-9670-1CD474972C3F}\ConsentStore\microphone",
+    r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone",
 )
 
 
@@ -30,43 +39,114 @@ def _filetime_to_seconds(ft: int) -> float:
     return (ft - 116444736000000000) / 10_000_000
 
 
+def _holders_under(root, prefix: str) -> List[Dict[str, object]]:
+    out: List[Dict[str, object]] = []
+    idx = 0
+    while True:
+        try:
+            sub = winreg.EnumKey(root, idx)
+        except OSError:
+            break
+        idx += 1
+        try:
+            with winreg.OpenKey(root, sub) as k:
+                stop, _ = winreg.QueryValueEx(k, "LastUsedTimeStop")
+                start = winreg.QueryValueEx(k, "LastUsedTimeStart")[0]
+                if int(stop) == 0:
+                    out.append({
+                        "app": prefix + sub,
+                        "since_s": _filetime_to_seconds(int(start)),
+                    })
+        except OSError:
+            continue
+    return out
+
+
 def mic_holders() -> List[Dict[str, object]]:
-    """Apps currently holding the mic (LastUsedTimeStop == 0)."""
+    """Apps currently holding the mic (LastUsedTimeStop == 0).
+
+    Packaged apps sit directly under the microphone hive; Win32 binaries
+    nest under ``NonPackaged`` — both shapes are scanned.
+    """
     holders: List[Dict[str, object]] = []
     try:
         with winreg.OpenKey(_MIC_HIVE[0], _MIC_HIVE[1]) as root:
-            idx = 0
-            while True:
-                try:
-                    sub = winreg.EnumKey(root, idx)
-                except OSError:
-                    break
-                idx += 1
-                try:
-                    with winreg.OpenKey(root, sub) as k:
-                        stop, _ = winreg.QueryValueEx(k, "LastUsedTimeStop")
-                        start = winreg.QueryValueEx(k, "LastUsedTimeStart")[0]
-                        if int(stop) == 0:
-                            holders.append({
-                                "app": sub,
-                                "since_s": _filetime_to_seconds(int(start)),
-                            })
-                except OSError:
-                    continue
+            holders.extend(_holders_under(root, ""))
+            try:
+                with winreg.OpenKey(root, "NonPackaged") as np:
+                    holders.extend(_holders_under(np, "NonPackaged#"))
+            except OSError:
+                pass
     except OSError:
         pass
     return holders
 
 
+def _np_exe_path(app: str) -> Optional[str]:
+    """Registry NonPackaged key name -> real exe path, when resolvable.
+
+    ``NonPackaged#C:#dir#bin#app.exe`` -> ``C:\\dir\\bin\\app.exe``.
+    Packaged-app keys return None (no image path to liveness-check).
+    """
+    if not app.startswith("NonPackaged#"):
+        return None
+    raw = app[len("NonPackaged#"):]
+    if len(raw) < 4 or raw[1] != ":":
+        return None
+    return raw[:2] + "\\" + raw[3:].replace("#", "\\")
+
+
+def _running_image_paths() -> set:
+    """Lowercase full image paths of running processes (psapi, stdlib ctypes)."""
+    paths: set = set()
+    try:
+        psapi = ctypes.windll.psapi
+        kernel32 = ctypes.windll.kernel32
+    except AttributeError:
+        return paths
+    arr = (ctypes.c_ulong * 4096)()
+    needed = ctypes.c_ulong()
+    if not psapi.EnumProcesses(arr, ctypes.sizeof(arr), ctypes.byref(needed)):
+        return paths
+    n = min(needed.value // ctypes.sizeof(ctypes.c_ulong), len(arr))
+    buf = ctypes.create_unicode_buffer(1024)
+    for pid in list(arr[:n]):
+        if pid == 0:
+            continue
+        h = kernel32.OpenProcess(0x0410, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            continue
+        try:
+            size = ctypes.c_ulong(1024)
+            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                paths.add(buf.value.lower())
+        finally:
+            kernel32.CloseHandle(h)
+    return paths
+
+
 def meeting_holders(allowlist: List[str]) -> List[Dict[str, object]]:
-    """Mic holders whose leaf name matches the meeting allowlist."""
+    """Mic holders whose leaf name matches the meeting allowlist.
+
+    ``LastUsedTimeStop == 0`` can also mean "crashed/killed while holding"
+    — a dead process is never reported. NonPackaged entries get an
+    ``alive`` flag from a real process scan; dead ones are excluded (a
+    phantom hold must not fire meeting.detected forever).
+    """
     allow = {a.lower() for a in allowlist}
+    running = _running_image_paths()
     out = []
     for h in mic_holders():
         leaf = str(h["app"]).split("#")[-1].split("\\")[-1].lower()
-        if leaf in allow:
-            h["process"] = leaf
-            out.append(h)
+        if leaf not in allow:
+            continue
+        exe = _np_exe_path(str(h["app"]))
+        if exe is not None:
+            h["alive"] = exe.lower() in running
+            if not h["alive"]:
+                continue
+        h["process"] = leaf
+        out.append(h)
     return out
 
 

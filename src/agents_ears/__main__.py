@@ -14,6 +14,7 @@ from .mcp_server import (
     ears_capture,
     ears_events,
     ears_kws_test,
+    ears_listen,
     ears_status,
     ears_transcribe,
     meeting_status,
@@ -102,6 +103,12 @@ def help_json() -> dict:
                 "mutating",
                 host_local=True,
             ),
+            "listen": _cmd(
+                "agents-ears listen [start|stop|status] [--source loopback|mic]",
+                "Live transcript lane — emits transcript.delta rows",
+                "mutating",
+                host_local=True,
+            ),
             "events": _cmd(
                 "agents-ears events [TOPIC] [--n N]",
                 "Tail a topic spool",
@@ -142,6 +149,10 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("action", nargs="?", choices=["start", "stop", "status"], default="status")
     c.add_argument("--source", choices=["loopback", "mic"], default="loopback")
     c.add_argument("--out")
+
+    li = sub.add_parser("listen", help="Live transcript lane (streaming ASR over capture)")
+    li.add_argument("action", nargs="?", choices=["start", "stop", "status"], default="status")
+    li.add_argument("--source", choices=["loopback", "mic"], default="loopback")
 
     e = sub.add_parser("events", help="Tail a topic spool")
     e.add_argument("topic", nargs="?", default="transcript.delta")
@@ -185,6 +196,8 @@ def main() -> None:
             print(meeting_watch(args.action))
     elif cmd == "capture":
         print(ears_capture(args.action, source=args.source, out=args.out))
+    elif cmd == "listen":
+        print(ears_listen(args.action, source=args.source))
     elif cmd == "events":
         print(ears_events(args.topic, n=args.n))
     elif cmd == "config":
