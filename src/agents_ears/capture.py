@@ -12,8 +12,6 @@ import time
 from pathlib import Path
 from typing import Callable, List, Optional
 
-import numpy as np
-
 from .engine import SAMPLE_RATE, resample_16k, write_wav
 
 CHUNK_S = 0.1  # 100ms blocks
@@ -63,9 +61,10 @@ class Recorder:
 
     def _run(self) -> None:
         try:
+            import numpy as np
             import pyaudiowpatch as pap
-        except ImportError:
-            self.error = "pyaudiowpatch not installed"
+        except ImportError as e:
+            self.error = f"{e.name or 'pyaudiowpatch'} not installed"
             return
 
         try:
@@ -101,6 +100,8 @@ class Recorder:
         return bool(self._thread and self._thread.is_alive())
 
     def stop(self) -> np.ndarray:
+        import numpy as np
+
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=10)

@@ -8,8 +8,8 @@ Ported from the measured spike (agents-sandbox/voice-spike, 2026-12-12):
   batch lane.
 - VAD: silero_vad.onnx.
 
-Everything lazily imports sherpa_onnx so the CLI answers honestly on a
-host without the engine installed.
+Everything lazily imports sherpa_onnx and numpy so the CLI answers
+honestly on a host without the engine installed.
 """
 
 from __future__ import annotations
@@ -18,9 +18,13 @@ import wave
 from pathlib import Path
 from typing import Callable, Iterator, List, Optional, Tuple
 
-import numpy as np
-
 SAMPLE_RATE = 16000
+
+
+def _silence_16k(seconds: float) -> "np.ndarray":
+    import numpy as np
+
+    return np.zeros(int(seconds * SAMPLE_RATE), dtype=np.float32)
 
 
 def engine_available() -> bool:
@@ -43,6 +47,8 @@ def read_wav_16k(path: Path) -> np.ndarray:
 
 
 def resample_16k(samples: np.ndarray, sr: int) -> np.ndarray:
+    import numpy as np
+
     if sr == SAMPLE_RATE:
         return samples.astype(np.float32)
     n = int(len(samples) * SAMPLE_RATE / sr)
@@ -52,6 +58,8 @@ def resample_16k(samples: np.ndarray, sr: int) -> np.ndarray:
 
 
 def write_wav(path: Path, samples: np.ndarray, sr: int = SAMPLE_RATE) -> None:
+    import numpy as np
+
     path.parent.mkdir(parents=True, exist_ok=True)
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
     with wave.open(str(path), "wb") as w:
@@ -111,7 +119,7 @@ class KwsEngine:
         """Feed a 16kHz mono waveform; return matched keyword strings."""
         stream = self._kws.create_stream()
         stream.accept_waveform(SAMPLE_RATE, samples)
-        stream.accept_waveform(SAMPLE_RATE, np.zeros(int(0.66 * SAMPLE_RATE), dtype=np.float32))
+        stream.accept_waveform(SAMPLE_RATE, _silence_16k(0.66))
         stream.input_finished()
         hits: List[str] = []
         while self._kws.is_ready(stream):
@@ -165,7 +173,7 @@ class StreamingAsr:
     def transcribe(self, samples: np.ndarray) -> str:
         stream = self._rec.create_stream()
         stream.accept_waveform(SAMPLE_RATE, samples)
-        stream.accept_waveform(SAMPLE_RATE, np.zeros(int(0.5 * SAMPLE_RATE), dtype=np.float32))
+        stream.accept_waveform(SAMPLE_RATE, _silence_16k(0.5))
         stream.input_finished()
         while self._rec.is_ready(stream):
             self._rec.decode_stream(stream)
@@ -194,7 +202,7 @@ class _AsrStream:
         return delta
 
     def finish(self) -> str:
-        self._stream.accept_waveform(SAMPLE_RATE, np.zeros(int(0.5 * SAMPLE_RATE), dtype=np.float32))
+        self._stream.accept_waveform(SAMPLE_RATE, _silence_16k(0.5))
         self._stream.input_finished()
         while self._rec.is_ready(self._stream):
             self._rec.decode_stream(self._stream)
