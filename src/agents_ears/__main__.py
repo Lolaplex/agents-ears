@@ -116,6 +116,12 @@ def help_json() -> dict:
                 "mutating",
                 host_local=True,
             ),
+            "models": _cmd(
+                "agents-ears models [list|fetch] [kws|asr-streaming|asr-offline|vad|speaker|all]",
+                "Model pack registry — fetch pinned sherpa-onnx assets into models_dir",
+                "mutating",
+                host_local=True,
+            ),
             "events": _cmd(
                 "agents-ears events [TOPIC] [--n N]",
                 "Tail a topic spool",
@@ -166,6 +172,10 @@ def _build_parser() -> argparse.ArgumentParser:
     wk.add_argument("action", nargs="?", choices=["start", "stop", "status"], default="status")
     wk.add_argument("--source", choices=["mic", "loopback"], default="mic")
 
+    md = sub.add_parser("models", help="Model pack registry (list/fetch)")
+    md.add_argument("action", nargs="?", choices=["list", "fetch"], default="list")
+    md.add_argument("pack", nargs="?", default="all", help="pack name or 'all'")
+
     e = sub.add_parser("events", help="Tail a topic spool")
     e.add_argument("topic", nargs="?", default="transcript.delta")
     e.add_argument("--n", type=int, default=50)
@@ -212,6 +222,23 @@ def main() -> None:
         print(ears_listen(args.action, source=args.source, vad=args.vad))
     elif cmd == "wake":
         print(ears_wake(args.action, source=args.source))
+    elif cmd == "models":
+        from .config import load_config
+        from .models import PACKS, fetch, list_packs
+
+        cfg = load_config()
+        models = cfg.models_path()
+        if models is None:
+            print(json.dumps({"ok": False, "error": "no models_dir configured (agents-ears config --models-dir <dir>)"}))
+            sys.exit(1)
+        if args.action == "list":
+            print(json.dumps({"ok": True, "models_dir": str(models), "packs": list_packs(models)}))
+        else:
+            names = list(PACKS) if args.pack == "all" else [args.pack]
+            out = {n: fetch(n, models) for n in names}
+            print(json.dumps(out))
+            if not all(v.get("ok") for v in out.values()):
+                sys.exit(1)
     elif cmd == "events":
         print(ears_events(args.topic, n=args.n))
     elif cmd == "config":

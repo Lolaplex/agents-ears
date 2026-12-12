@@ -269,6 +269,42 @@ class Vad:
         self._vad.flush()
 
 
+class SpeakerEmbedder:
+    """wespeaker/3dspeaker embedding extractor — generic voice vectors.
+
+    The model knows no names: it maps an utterance to a vector so
+    utterances from the same voice cluster together. Enrollment/naming is
+    a separate concern; diarization only clusters.
+    """
+
+    def __init__(self, models_dir: Path, num_threads: int = 4) -> None:
+        import sherpa_onnx
+
+        model = _model_files(models_dir, "speaker", "*.onnx")
+        if model is None:
+            raise FileNotFoundError(
+                f"speaker embedding model missing under {models_dir}/speaker "
+                "(agents-ears models fetch speaker)"
+            )
+        cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=str(model), num_threads=num_threads
+        )
+        self._ex = sherpa_onnx.SpeakerEmbeddingExtractor(cfg)
+
+    def embed(self, samples: np.ndarray) -> "np.ndarray":
+        """L2-normalized embedding for a 16kHz mono utterance."""
+        import numpy as np
+
+        stream = self._ex.create_stream()
+        stream.accept_waveform(SAMPLE_RATE, samples)
+        stream.input_finished()
+        if not self._ex.is_ready(stream):
+            raise RuntimeError("speaker embedder stream not ready — segment too short?")
+        emb = np.asarray(self._ex.compute(stream), dtype=np.float32)
+        norm = float(np.linalg.norm(emb))
+        return emb / norm if norm > 0 else emb
+
+
 def probe(models_dir: Optional[Path]) -> dict:
     """Honest capability probe — what an ears status reports."""
     out = {
@@ -278,6 +314,7 @@ def probe(models_dir: Optional[Path]) -> dict:
         "asr_streaming": False,
         "asr_offline": False,
         "vad": False,
+        "speaker": False,
         "capture": False,
     }
     try:
@@ -292,4 +329,5 @@ def probe(models_dir: Optional[Path]) -> dict:
     out["asr_streaming"] = _pick_model(models_dir, "asr-streaming", "encoder") is not None
     out["asr_offline"] = _model_files(models_dir, "asr-offline", "*encoder*.onnx") is not None
     out["vad"] = _model_files(models_dir, "vad", "silero_vad.onnx") is not None
+    out["speaker"] = _model_files(models_dir, "speaker", "*.onnx") is not None
     return out

@@ -27,6 +27,11 @@
 | `asr-streaming/` | sherpa-onnx-streaming-zipformer-en | online recognizer for the live lane |
 | `asr-offline/` | sherpa-onnx-whisper-tiny (or larger) | batch lane |
 | `vad/` | silero_vad.onnx | segmenter |
+| `speaker/` | wespeaker_en_voxceleb_resnet34_LM.onnx | generic speaker embeddings — clusters SPEAKER_N; no enrollment |
+
+`agents-ears models list|fetch <pack|all>` resolves and downloads any of
+the above from the pinned sherpa-onnx release assets — that is the setup
+path for a new host, no manual model wrangling.
 
 Keywords file is BPE-decomposed lines (`▁HE Y ▁K LA N K ER`), not words —
 decompose against the model's `tokens.txt`.
@@ -42,6 +47,11 @@ decompose against the model's `tokens.txt`.
   ASR -> transcript.delta; SPEAKER placeholder until speaker.diarize)
 - `agents-ears wake start` — wake-word lane (capture -> KWS spotter ->
   wake.detected rows; detection only, routing is the caller's)
+- `agents-ears listen start --vad` — utterance lane (silero segments ->
+  offline whisper -> bounded final deltas, silence never decoded)
+- `agents-ears models fetch speaker` — then `speaker.diarize` clusters a
+  meeting wav into SPEAKER_N turns (VAD -> ~4s windows -> wespeaker
+  embeddings -> greedy cosine clustering, threshold 0.65)
 - Tests: `python tests/run_all_tests.py`
 
 ## Captured gotchas
@@ -56,6 +66,13 @@ decompose against the model's `tokens.txt`.
   (HKCU) — the `DeviceAccess\Global\{GUID}` hive is a legacy stub, empty on
   modern builds. Win32 apps nest under `NonPackaged` keyed by full exe
   path; allowlists match the leaf basename.
+- Diarize: ~2s windows are content-confounded — same-voice cosine can dip
+  below cross-voice. 4s windows separate cleanly (measured: same 0.76–0.82
+  vs cross 0.36–0.56 on two SAPI voices). Greedy online clustering; a
+  window straddling a speaker change is the known miss — pyannote
+  segmentation is the upgrade path, not more threshold tuning.
+- `Vad.front` is a sherpa-onnx PROPERTY — calling it invokes the
+  SpeechSegment (TypeError). `empty()`/`pop()` are methods.
 - Detection latency: `RegNotifyChangeKeyValue` on the mic hive is the fast
   path — consent-write -> event ~34ms measured. The poll interval is a
   backstop only (notifications can be dropped under load).
