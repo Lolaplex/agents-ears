@@ -39,6 +39,53 @@ def _filetime_to_seconds(ft: int) -> float:
     return (ft - 116444736000000000) / 10_000_000
 
 
+# ---------------------------------------------------------------------------
+# registry change notification — the fast path
+#
+# RegNotifyChangeKeyValue on the microphone hive fires when Windows writes a
+# consent entry (start/stop timestamps land when frames begin/end flowing).
+# That is the ms-latency detection path; the poll interval stays as a
+# backstop because notifications can be dropped under load.
+
+_REG_NOTIFY_FLAGS = 0x00000001 | 0x00000004 | 0x00000002  # NAME | LAST_SET | ATTRIBUTES
+_WAIT_OBJECT_0 = 0
+
+
+def _open_hive_handle():
+    """A live PyHKEY on the mic hive, or None when the hive is absent."""
+    try:
+        return winreg.OpenKey(_MIC_HIVE[0], _MIC_HIVE[1])
+    except OSError:
+        return None
+
+
+class _NotifyHandle:
+    """Arms RegNotifyChangeKeyValue; wait() returns True on a change."""
+
+    def __init__(self, hkey) -> None:
+        self._hkey = hkey
+        self._event = ctypes.windll.kernel32.CreateEventW(None, False, False, None)
+
+    def arm(self) -> None:
+        ctypes.windll.advapi32.RegNotifyChangeKeyValue(
+            int(self._hkey), True, _REG_NOTIFY_FLAGS, self._event, True
+        )
+
+    def wait(self, ms: int) -> bool:
+        rc = ctypes.windll.kernel32.WaitForSingleObject(self._event, ms)
+        return rc == _WAIT_OBJECT_0
+
+    def close(self) -> None:
+        try:
+            ctypes.windll.kernel32.CloseHandle(self._event)
+        except Exception:
+            pass
+        try:
+            self._hkey.Close()
+        except Exception:
+            pass
+
+
 def _holders_under(root, prefix: str) -> List[Dict[str, object]]:
     out: List[Dict[str, object]] = []
     idx = 0
@@ -201,9 +248,39 @@ class MicWatcher:
 
     def run_forever(self) -> None:
         self._active = {}
-        while not self._stop.is_set():
+        notify = None
+        hkey = _open_hive_handle()
+        if hkey is not None:
+            try:
+                notify = _NotifyHandle(hkey)
+            except Exception:
+                notify = None
+        try:
+            if notify is None:
+                while not self._stop.is_set():
+                    self._tick()
+                    self._stop.wait(self._interval)
+                return
+            # Fast path: a consent write signals the event -> immediate diff.
+            # Backstop: the poll interval still ticks in case a notification
+            # was dropped. Each async registration fires once — re-arm after
+            # every signaled wait, never while a registration is pending.
             self._tick()
-            self._stop.wait(self._interval)
+            deadline = time.time() + self._interval
+            notify.arm()
+            while not self._stop.is_set():
+                wait_ms = min(500, max(1, int((deadline - time.time()) * 1000)))
+                changed = notify.wait(wait_ms)
+                if changed:
+                    self._tick()
+                    deadline = time.time() + self._interval
+                    notify.arm()
+                elif time.time() >= deadline:
+                    self._tick()
+                    deadline = time.time() + self._interval
+        finally:
+            if notify is not None:
+                notify.close()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():

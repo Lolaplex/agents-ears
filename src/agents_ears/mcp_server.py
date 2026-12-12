@@ -19,6 +19,7 @@ from .config import load_config
 from .engine import OfflineAsr, StreamingAsr, KwsEngine, probe, read_wav_16k
 from .listen import LISTEN
 from .topics import emit, tail
+from .wake import WAKE
 from .watch import STATE as WATCH, meeting_holders
 
 mcp = FastMCP("agents-ears")
@@ -35,6 +36,7 @@ def _status() -> dict:
         watch_running=WATCH.running(),
         capture=CAPTURE.status(),
         listen=LISTEN.status(),
+        wake=WAKE.status(),
         meetings_now=[],
     )
     if WATCH.running():
@@ -182,6 +184,21 @@ def ears_listen(action: str = "status", source: str = "loopback") -> str:
     if action == "stop":
         return json.dumps(LISTEN.stop())
     return json.dumps(LISTEN.status())
+
+
+@mcp.tool()
+def ears_wake(action: str = "status", source: str = "mic") -> str:
+    """Wake-word lane: attach a sherpa KeywordSpotter to the capture session (mic by default) — emits wake.detected rows on hits.
+
+    Args:
+        action: 'start' | 'stop' | 'status'.
+        source: 'mic' (default — the wake lane hears the human) or 'loopback'.
+    """
+    if action == "start":
+        return json.dumps(WAKE.start(source))
+    if action == "stop":
+        return json.dumps(WAKE.stop())
+    return json.dumps(WAKE.status())
 
 
 @mcp.tool()

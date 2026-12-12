@@ -35,11 +35,13 @@ decompose against the model's `tokens.txt`.
 
 - `agents-ears serve` — FastMCP stdio (ears_status, ears_transcribe,
   ears_kws_test, meeting_status, meeting_watch, ears_capture, ears_listen,
-  ears_events)
-- `agents-ears status|transcribe PATH|kws-test PATH|watch|capture|listen|events|config`
+  ears_wake, ears_events)
+- `agents-ears status|transcribe PATH|kws-test PATH|watch|capture|listen|wake|events|config`
 - `agents-ears watch start` — foreground ConsentStore watcher
 - `agents-ears listen start` — live transcript lane (capture -> streaming
   ASR -> transcript.delta; SPEAKER placeholder until speaker.diarize)
+- `agents-ears wake start` — wake-word lane (capture -> KWS spotter ->
+  wake.detected rows; detection only, routing is the caller's)
 - Tests: `python tests/run_all_tests.py`
 
 ## Captured gotchas
@@ -54,6 +56,9 @@ decompose against the model's `tokens.txt`.
   (HKCU) — the `DeviceAccess\Global\{GUID}` hive is a legacy stub, empty on
   modern builds. Win32 apps nest under `NonPackaged` keyed by full exe
   path; allowlists match the leaf basename.
+- Detection latency: `RegNotifyChangeKeyValue` on the mic hive is the fast
+  path — consent-write -> event ~34ms measured. The poll interval is a
+  backstop only (notifications can be dropped under load).
 - `LastUsedTimeStop==0` also means "crashed while holding" — dead entries
   stay 0 forever. `meeting_holders` liveness-checks NonPackaged image
   paths (psapi) and drops phantoms; never report a dead process as a

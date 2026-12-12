@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional
 
 from .config import topics_dir
 
-VALID_TOPICS = ("voice.state", "meeting.detected", "meeting.ended", "transcript.delta", "capture.state")
+VALID_TOPICS = ("voice.state", "meeting.detected", "meeting.ended", "transcript.delta", "capture.state", "wake.detected")
 
 
 def topic_path(topic: str) -> Path:
