@@ -258,10 +258,11 @@ class Vad:
     def feed(self, chunk: np.ndarray) -> None:
         self._vad.accept_waveform(chunk)
 
-    def segments(self) -> Iterator[Tuple[float, float]]:
+    def segments(self) -> Iterator[Tuple[float, float, np.ndarray]]:
+        """Yield (start_s, end_s, samples) for each finished utterance."""
         while not self._vad.empty():
-            seg = self._vad.front()
-            yield seg.start / SAMPLE_RATE, (seg.start + len(seg.samples)) / SAMPLE_RATE
+            seg = self._vad.front  # property, not a method — () calls the SpeechSegment
+            yield seg.start / SAMPLE_RATE, (seg.start + len(seg.samples)) / SAMPLE_RATE, seg.samples
             self._vad.pop()
 
     def flush(self) -> None:

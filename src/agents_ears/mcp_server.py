@@ -172,15 +172,16 @@ def ears_capture(action: str = "status", source: str = "loopback", out: Optional
 
 
 @mcp.tool()
-def ears_listen(action: str = "status", source: str = "loopback") -> str:
-    """Live transcript lane: attach a streaming-ASR consumer to the capture session — emits transcript.delta rows while running.
+def ears_listen(action: str = "status", source: str = "loopback", vad: bool = False) -> str:
+    """Live transcript lane: attach an ASR consumer to the capture session — emits transcript.delta rows while running.
 
     Args:
         action: 'start' | 'stop' | 'status'.
         source: 'loopback' (whole-mix, works on Win10) or 'mic' — used when listen starts the capture itself.
+        vad: gate on silero segments — utterance-bounded final rows decoded by the offline whisper lane instead of continuous streaming deltas.
     """
     if action == "start":
-        return json.dumps(LISTEN.start(source))
+        return json.dumps(LISTEN.start(source, vad=vad))
     if action == "stop":
         return json.dumps(LISTEN.stop())
     return json.dumps(LISTEN.status())

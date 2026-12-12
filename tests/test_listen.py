@@ -117,6 +117,59 @@ class TestLiveTranscriber(unittest.TestCase):
         self.assertEqual(rows[-1]["speaker"], SPEAKER_PLACEHOLDER)
 
 
+class _FakeVad:
+    """Segmenter double — pops one utterance on first feed."""
+
+    def __init__(self):
+        self.flushed = False
+        self._queued = True
+
+    def feed(self, _chunk):
+        pass
+
+    def segments(self):
+        if self._queued:
+            self._queued = False
+            yield (1.25, 3.5, b"seg-samples")
+
+    def flush(self):
+        self.flushed = True
+
+
+class _FakeOffline:
+    def transcribe(self, samples):
+        assert samples == b"seg-samples"
+        return "bounded utterance"
+
+
+class TestVadLane(unittest.TestCase):
+    def test_segment_decode_emits_bounded_delta(self):
+        lt = LiveTranscriber()
+        lt._vad = _FakeVad()
+        lt._offline = _FakeOffline()
+        lt._feed(b"chunk")
+        rows = [r for r in tail("transcript.delta", n=10) if r.get("lane") == "vad+offline"]
+        self.assertTrue(rows, "no vad-lane delta emitted")
+        row = rows[-1]
+        self.assertEqual(row["text"], "bounded utterance")
+        self.assertTrue(row["final"])
+        self.assertEqual(row["t0"], 1.25)
+        self.assertEqual(row["t1"], 3.5)
+        self.assertEqual(row["speaker"], SPEAKER_PLACEHOLDER)
+
+    def test_vad_running_and_stop_flushes(self):
+        lt = LiveTranscriber()
+        vad = _FakeVad()
+        lt._vad = vad
+        lt._offline = _FakeOffline()
+        lt._owns_capture = False
+        self.assertTrue(lt.running())
+        out = lt.stop()
+        self.assertTrue(out["ok"])
+        self.assertTrue(vad.flushed)
+        self.assertFalse(lt.running())
+
+
 class TestSingletons(unittest.TestCase):
     def test_module_singletons_exist(self):
         self.assertIsInstance(LISTEN, LiveTranscriber)

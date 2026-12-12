@@ -160,6 +160,7 @@ def _build_parser() -> argparse.ArgumentParser:
     li = sub.add_parser("listen", help="Live transcript lane (streaming ASR over capture)")
     li.add_argument("action", nargs="?", choices=["start", "stop", "status"], default="status")
     li.add_argument("--source", choices=["loopback", "mic"], default="loopback")
+    li.add_argument("--vad", action="store_true", help="utterance lane: silero segments -> offline whisper, final rows only")
 
     wk = sub.add_parser("wake", help="Wake-word lane (KWS over capture)")
     wk.add_argument("action", nargs="?", choices=["start", "stop", "status"], default="status")
@@ -208,7 +209,7 @@ def main() -> None:
     elif cmd == "capture":
         print(ears_capture(args.action, source=args.source, out=args.out))
     elif cmd == "listen":
-        print(ears_listen(args.action, source=args.source))
+        print(ears_listen(args.action, source=args.source, vad=args.vad))
     elif cmd == "wake":
         print(ears_wake(args.action, source=args.source))
     elif cmd == "events":
