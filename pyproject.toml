@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agents-ears"
+version = "0.1.0"
+description = "Local media/voice input MCP server and CLI: wake-word, STT, VAD, meeting detection, and capture for AI coding agents"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Lolaplex" }]
+requires-python = ">=3.10"
+dependencies = [
+    "agents-workspace>=0.3.0,<1",
+]
+keywords = ["mcp", "agents", "ears", "stt", "wake-word", "meeting", "sherpa-onnx", "coding-assistant"]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+engine = ["sherpa-onnx>=1.10"]
+capture = ["pyaudiowpatch>=0.2"]
+all = ["agents-ears[engine,capture]"]
+
+[project.urls]
+Homepage = "https://github.com/Lolaplex/agents-ears"
+Repository = "https://github.com/Lolaplex/agents-ears"
+"Bug Tracker" = "https://github.com/Lolaplex/agents-ears/issues"
+
+[project.scripts]
+agents-ears = "agents_ears.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
