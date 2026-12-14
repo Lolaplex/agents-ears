@@ -76,6 +76,11 @@ class EarsConfig:
     watch_enabled: bool = False
     watch_interval_s: float = 2.0
     num_threads: int = 4
+    # Batch-STT backend: 'sherpa' (local whisper pack) or 'eureka'
+    # (llb-serve --ear, Qwen3-ASR). Streaming/VAD/KWS stay sherpa —
+    # eureka --ear is a batch surface.
+    stt_backend: str = "sherpa"
+    eureka_url: str = ""  # e.g. http://127.0.0.1:8787
 
     def models_path(self) -> Optional[Path]:
         raw = (self.models_dir or os.environ.get("AGENTS_EARS_MODELS") or "").strip()
@@ -100,6 +105,8 @@ class EarsConfig:
             "watch_enabled": self.watch_enabled,
             "watch_interval_s": self.watch_interval_s,
             "num_threads": self.num_threads,
+            "stt_backend": self.stt_backend,
+            "eureka_url": self.eureka_url,
         }
 
     @classmethod
@@ -117,6 +124,8 @@ class EarsConfig:
             watch_enabled=bool(data.get("watch_enabled", False)),
             watch_interval_s=float(data.get("watch_interval_s", 2.0)),
             num_threads=int(data.get("num_threads", 4)),
+            stt_backend=str(data.get("stt_backend", "sherpa")).strip() or "sherpa",
+            eureka_url=str(data.get("eureka_url", "")).strip(),
         )
 
 
@@ -134,6 +143,10 @@ def load_config() -> EarsConfig:
         cfg.keyword = os.environ["AGENTS_EARS_KEYWORD"].strip()
     if os.environ.get("AGENTS_EARS_WATCH") in ("1", "true", "on"):
         cfg.watch_enabled = True
+    if os.environ.get("AGENTS_EARS_STT_BACKEND"):
+        cfg.stt_backend = os.environ["AGENTS_EARS_STT_BACKEND"].strip()
+    if os.environ.get("AGENTS_EUREKA_URL"):
+        cfg.eureka_url = os.environ["AGENTS_EUREKA_URL"].strip()
     return cfg
 
 
@@ -144,7 +157,7 @@ def save_config(**fields) -> EarsConfig:
             continue
         if key == "meeting_allowlist":
             val = [str(x).strip().lower() for x in val if str(x).strip()] or list(DEFAULT_MEETING_ALLOWLIST)
-        elif key in ("models_dir", "keyword", "keywords_file"):
+        elif key in ("models_dir", "keyword", "keywords_file", "stt_backend", "eureka_url"):
             val = str(val).strip()
         elif key == "watch_enabled":
             val = bool(val)

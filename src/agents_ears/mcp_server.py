@@ -16,7 +16,7 @@ except ImportError:  # pragma: no cover - legacy fallback
 from . import __version__
 from .capture import SESSION as CAPTURE, capture_available
 from .config import load_config
-from .engine import OfflineAsr, StreamingAsr, KwsEngine, probe, read_wav_16k
+from .engine import EurekaAsr, OfflineAsr, StreamingAsr, KwsEngine, probe, read_wav_16k
 from .listen import LISTEN
 from .topics import emit, tail
 from .wake import WAKE
@@ -32,6 +32,8 @@ def _status() -> dict:
     caps.update(
         version=__version__,
         keyword=cfg.keyword,
+        stt_backend=cfg.stt_backend,
+        eureka_configured=bool(cfg.eureka_url.strip()),
         watch_enabled=cfg.watch_enabled,
         watch_running=WATCH.running(),
         capture=CAPTURE.status(),
@@ -55,23 +57,30 @@ def ears_status() -> str:
 
 @mcp.tool()
 def ears_transcribe(path: str, lane: str = "offline") -> str:
-    """Transcribe a wav file with the local sherpa-onnx engine. lane: 'offline' (batch whisper) or 'streaming'.
+    """Transcribe a wav file locally. lane: 'offline' (batch) or 'streaming'.
+
+    The batch lane follows the configured stt_backend — 'sherpa' (local
+    whisper pack) or 'eureka' (llb-serve --ear, Qwen3-ASR). The streaming
+    lane is sherpa-only.
 
     Args:
         path: wav file path (absolute or under the current working directory).
         lane: 'offline' (default, batch) or 'streaming' (zipformer online recognizer).
     """
     cfg = load_config()
-    models = cfg.models_path()
-    if models is None:
-        return "Fehler: kein models_dir konfiguriert (agents-ears config --models-dir <dir>)."
     wav = Path(path).expanduser()
     if not wav.is_file():
         return f"Fehler: Datei nicht gefunden: {wav}"
+    eureka_lane = lane != "streaming" and cfg.stt_backend.lower() == "eureka"
+    models = cfg.models_path()
+    if models is None and not eureka_lane:
+        return "Fehler: kein models_dir konfiguriert (agents-ears config --models-dir <dir>)."
     try:
         samples = read_wav_16k(wav)
         if lane == "streaming":
             text = StreamingAsr(models, num_threads=cfg.num_threads).transcribe(samples)
+        elif eureka_lane:
+            text = EurekaAsr(cfg.eureka_url).transcribe(samples)
         else:
             text = OfflineAsr(models, num_threads=cfg.num_threads).transcribe(samples)
         emit("transcript.delta", source="batch", path=str(wav), text=text, final=True)

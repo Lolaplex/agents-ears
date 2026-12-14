@@ -37,12 +37,35 @@ def engine_available() -> bool:
 
 
 def read_wav_16k(path: Path) -> np.ndarray:
-    """Read a wav into float32 mono 16kHz (resamples via numpy when needed)."""
-    import soundfile as sf
+    """Read a wav into float32 mono 16kHz (resamples via numpy when needed).
 
-    samples, sr = sf.read(str(path), dtype="float32")
-    if samples.ndim > 1:
-        samples = samples.mean(axis=1)
+    PCM wavs decode via stdlib `wave`; soundfile is only needed for
+    float/other exotic encodings.
+    """
+    import numpy as np
+
+    try:
+        with wave.open(str(path), "rb") as w:
+            sr = w.getframerate()
+            width = w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+            channels = w.getnchannels()
+        if width == 2:
+            samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        elif width == 4:
+            samples = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 2147483648.0
+        elif width == 1:
+            samples = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+        else:
+            raise wave.Error(f"unsupported sample width {width}")
+        if channels > 1:
+            samples = samples.reshape(-1, channels).mean(axis=1)
+    except (wave.Error, EOFError):
+        import soundfile as sf
+
+        samples, sr = sf.read(str(path), dtype="float32")
+        if samples.ndim > 1:
+            samples = samples.mean(axis=1)
     return resample_16k(samples, sr)
 
 
@@ -234,6 +257,77 @@ class OfflineAsr:
         stream.accept_waveform(SAMPLE_RATE, samples)
         self._rec.decode_stream(stream)
         return stream.result.text.strip()
+
+
+class EurekaAsr:
+    """eureka --ear lane — Qwen3-ASR over llb-serve's OpenAI-compat HTTP
+    surface (POST /v1/audio/transcriptions). Batch only: streaming ASR,
+    VAD and KWS stay on sherpa. Shares the OfflineAsr interface —
+    transcribe(samples) -> text.
+    """
+
+    def __init__(self, base_url: str, timeout: float = 60.0) -> None:
+        base = (base_url or "").strip().rstrip("/")
+        if not base:
+            raise FileNotFoundError(
+                "eureka backend selected but no eureka_url configured "
+                "(agents-ears config eureka_url=<llb-serve --ear url>)"
+            )
+        self._url = base + "/v1/audio/transcriptions"
+        self._timeout = timeout
+
+    def transcribe(self, samples: np.ndarray) -> str:
+        import io
+
+        import numpy as np
+
+        wav = io.BytesIO()
+        pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
+        with wave.open(wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SAMPLE_RATE)
+            w.writeframes(pcm.tobytes())
+        return self._post(wav.getvalue(), "speech.wav", "audio/wav")
+
+    def transcribe_file(self, path: Path) -> str:
+        """Upload an audio file as-is — the engine decodes or refuses loudly.
+
+        Needed for non-wav inputs (e.g. MediaRecorder webm/opus blobs) where
+        local decoding isn't available.
+        """
+        import mimetypes
+
+        path = Path(path)
+        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        return self._post(path.read_bytes(), path.name or "audio", ctype)
+
+    def _post(self, payload: bytes, filename: str, ctype: str) -> str:
+        import json
+        import urllib.request
+        import uuid
+
+        boundary = uuid.uuid4().hex
+        body = b"".join(
+            [
+                f"--{boundary}\r\n".encode(),
+                f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
+                f"Content-Type: {ctype}\r\n\r\n".encode(),
+                payload,
+                b"\r\n",
+                f"--{boundary}--\r\n".encode(),
+            ]
+        )
+        req = urllib.request.Request(
+            self._url,
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            data = json.loads(resp.read() or b"{}")
+        if "text" not in data:
+            raise RuntimeError(f"eureka ASR reply missing 'text': {str(data)[:200]}")
+        return str(data.get("text") or "").strip()
 
 
 class Vad:

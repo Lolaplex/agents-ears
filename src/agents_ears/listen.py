@@ -99,11 +99,14 @@ class LiveTranscriber:
         if not capture_available():
             return {"ok": False, "error": "pyaudiowpatch not installed (agents-ears[capture])"}
         try:
-            from .engine import OfflineAsr, StreamingAsr, Vad
+            from .engine import EurekaAsr, OfflineAsr, StreamingAsr, Vad
 
             if vad:
                 self._vad = Vad(models)
-                self._offline = OfflineAsr(models, num_threads=cfg.num_threads)
+                if cfg.stt_backend.lower() == "eureka":
+                    self._offline = EurekaAsr(cfg.eureka_url)
+                else:
+                    self._offline = OfflineAsr(models, num_threads=cfg.num_threads)
             else:
                 self._asr = StreamingAsr(models, num_threads=cfg.num_threads)
                 self._stream = self._asr.new_stream()
