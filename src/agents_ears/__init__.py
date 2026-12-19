@@ -1,3 +1,9 @@
-"""agents-ears: meeting detection, keyword spotting, STT, OCR, transcript search."""
+"""agents-ears — local media/voice input for AI coding agents.
 
-__version__ = "0.1.0"
+Symmetric to agents-voice (the mouth): meeting detection via ConsentStore,
+wake-word KWS, VAD, streaming + offline STT, eureka --ear backend, mic/
+loopback capture, screen OCR, FTS5 transcript search — all local, typed
+events on the ABI topic bus with a durable JSONL spool, zero cloud.
+"""
+
+__version__ = "0.2.0"
