@@ -303,25 +303,20 @@ class EurekaAsr:
         return self._post(path.read_bytes(), path.name or "audio", ctype)
 
     def _post(self, payload: bytes, filename: str, ctype: str) -> str:
+        import base64
         import json
         import urllib.request
-        import uuid
 
-        boundary = uuid.uuid4().hex
-        body = b"".join(
-            [
-                f"--{boundary}\r\n".encode(),
-                f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
-                f"Content-Type: {ctype}\r\n\r\n".encode(),
-                payload,
-                b"\r\n",
-                f"--{boundary}--\r\n".encode(),
-            ]
-        )
+        # llb-serve's transcriptions route is JSON, not OpenAI multipart:
+        # {"input_audio":{"data":<b64>,"format":"wav"}} -> {"text": "..."}.
+        fmt = filename.rsplit(".", 1)[-1].lower() if "." in filename else "wav"
+        body = json.dumps(
+            {"input_audio": {"data": base64.b64encode(payload).decode(), "format": fmt}}
+        ).encode()
         req = urllib.request.Request(
             self._url,
             data=body,
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=self._timeout) as resp:
             data = json.loads(resp.read() or b"{}")
