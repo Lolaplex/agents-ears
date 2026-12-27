@@ -51,7 +51,7 @@ agents-ears serve                       # FastMCP server (ears_* tools)
 - **OCR** (`ocr.py`): optional `rapidocr-onnxruntime` behind `OcrHook`,
   emitting `screen.ocr` events.
 - **Index** (`index.py`): SQLite FTS5 over `transcripts` and `ocr_frames`
-  at `<host>/ears_index.db`, optional `sqlite-vec` hook.
+  at `<host>/users/<owner>/ears_index.db`, optional `sqlite-vec` hook.
 - **MCP** (`mcp_server.py`): `ears_status`, `ears_list_devices`,
   `ears_consent_check`, `ears_keywords`, `ears_transcribe`, `ears_ocr`,
   `ears_search` on the `agents_workspace.mcpserve` shim (FastMCP fallback).

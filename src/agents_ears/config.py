@@ -47,10 +47,25 @@ def config_file() -> Path:
 
 
 def index_file() -> Path:
+    """Transcripts are personal: they live with the owner, not on the host.
+
+    An index from before that rule is moved there on first use.
+    """
     override = os.environ.get("AGENTS_EARS_INDEX")
     if override:
         return Path(override)
-    return host_dir() / "ears_index.db"
+    old = host_dir() / "ears_index.db"
+    if Host is None:
+        return old
+    path = Path(Host.from_env().ensure_owner_user().dir) / "ears_index.db"
+    if old.is_file() and not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # The write-ahead log holds recent rows, so it moves first.
+        for suffix in ("-wal", "-shm", ""):
+            part = old.with_name(old.name + suffix)
+            if part.is_file():
+                part.replace(path.with_name(path.name + suffix))
+    return path
 
 
 def topics_dir() -> Path:

@@ -60,3 +60,26 @@ def test_update_config_unknown_key():
     except KeyError:
         return
     raise AssertionError("expected KeyError")
+
+
+def test_index_lives_with_the_owner_and_an_old_one_moves(monkeypatch):
+    import pytest
+
+    workspace = pytest.importorskip("agents_workspace")
+    from agents_ears.config import host_dir, index_file
+    from agents_ears.index import TranscriptIndex
+
+    monkeypatch.delenv("AGENTS_EARS_INDEX")
+    old = host_dir() / "ears_index.db"
+    index = TranscriptIndex(old)
+    index.add_transcript("said before the move", source="mic")
+    index.close()
+
+    index = TranscriptIndex()
+    try:
+        assert index.path == index_file()
+        assert index.path.parent == workspace.Host.from_env().ensure_owner_user().dir
+        assert len(index.search("move")) == 1
+    finally:
+        index.close()
+    assert not old.exists()
