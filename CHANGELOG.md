@@ -5,3 +5,5 @@
 - Initial work plane: config, ABI topic bus, ConsentStore mic watcher,
   audio capture surface, sherpa-onnx keyword authoring + STT engines,
   OCR hook, FTS5 transcript index, MCP server, and CLI.
+- Transcripts are kept with the owner (`users/<owner>/ears_index.db`) instead of
+  host-wide. An existing index moves on first use.

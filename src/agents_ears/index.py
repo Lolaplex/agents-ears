@@ -1,6 +1,6 @@
 """SQLite FTS5 transcript + OCR index for agents-ears.
 
-Lives at ``<host>/ears_index.db`` (``AGENTS_EARS_INDEX`` overrides).
+Lives at ``<host>/users/<owner>/ears_index.db`` (``AGENTS_EARS_INDEX`` overrides).
 Detects the optional ``sqlite-vec`` extension when installed and exposes
 an ``extension_hook`` for embedding columns later — FTS5 keyword search
 works with zero extras.
