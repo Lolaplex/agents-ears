@@ -98,6 +98,7 @@ class EarsConfig:
     # sherpa — eureka --ear is a batch surface.
     stt_backend: str = "sherpa-onnx"
     eureka_url: str = ""  # e.g. http://127.0.0.1:8787
+    transcribe_provider: str = ""  # "" = automatic: eureka, groq, openai, local
     language: str = "de-en"
     models_dir: str = ""
     keyword: str = "HEY KLANKER"
@@ -214,7 +215,7 @@ def update_config(path: Path | None = None, **fields) -> EarsConfig:
             value = [str(x).strip().lower() for x in value if str(x).strip()] or list(
                 DEFAULT_MEETING_ALLOWLIST
             )
-        elif key in ("models_dir", "keyword", "keywords_file", "stt_backend", "eureka_url"):
+        elif key in ("models_dir", "keyword", "keywords_file", "stt_backend", "eureka_url", "transcribe_provider"):
             value = str(value).strip()
         elif key in ("watch_enabled", "ocr_enabled", "loopback_enabled"):
             value = bool(value)

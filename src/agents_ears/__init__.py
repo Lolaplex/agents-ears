@@ -7,3 +7,11 @@ events on the ABI topic bus with a durable JSONL spool, zero cloud.
 """
 
 __version__ = "0.2.0"
+
+
+from .transcribe import (  # noqa: E402  — stdlib-only module, cheap import
+    TranscribeFailed,
+    TranscribeUnavailable,
+    transcribe,
+)
+from .transcribe import status as transcribe_status  # noqa: E402

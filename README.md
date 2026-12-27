@@ -33,6 +33,16 @@ agents-ears config [--set key value]    # inspect/update <host>/ears.json
 agents-ears serve                       # FastMCP server (ears_* tools)
 ```
 
+## File transcription
+
+`agents_ears.transcribe(path)` turns any audio file into text through one
+public function, picking the first ready provider — eureka (`eureka_url`
+in `ears.json`), Groq (`GROQ_API_KEY`), OpenAI (`OPENAI_API_KEY`) or local
+faster-whisper — or the provider you pin via `provider=` /
+`transcribe_provider`. Failures are loud: `TranscribeUnavailable` when
+nothing is set up, `TranscribeFailed` carrying the provider's own error
+text (never a key) when the upstream fails or returns nothing.
+
 ## Architecture
 
 - **ABI topic bus** (`topics.py`): typed events `voice.state`,
